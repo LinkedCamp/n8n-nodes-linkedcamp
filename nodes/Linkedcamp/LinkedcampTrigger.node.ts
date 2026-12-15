@@ -231,7 +231,8 @@ export class LinkedcampTrigger implements INodeType {
 						delete state.automationId;
 						return true;
 					}
-					return false;
+					// Keep the stored id: the automation may still be on, and the next activation reuses it.
+					throw toNodeError(this, error);
 				}
 			},
 		},

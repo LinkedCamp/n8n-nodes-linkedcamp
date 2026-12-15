@@ -287,6 +287,53 @@ test('webhook trigger: create makes an automation and switches it on; delete swi
 	assert.deepEqual(server.calls.map((c) => [c.name, c.args._id]), [['automation_upsert', 'auto1']]);
 });
 
+function deleteContext(state: Json, request: unknown) {
+	return {
+		getNodeParameter: (name: string, fallback?: unknown) => (name === 'event' ? 'REPLY_DETECTED' : fallback),
+		getWorkflowStaticData: () => state,
+		getNode: () => ({ name: 'Trigger', type: 'linkedcampTrigger', typeVersion: 1, parameters: {} }),
+		helpers: { httpRequestWithAuthentication: request },
+	};
+}
+
+const respondWith = (status: number, message: string) => async () => ({
+	statusCode: status,
+	headers: {},
+	body: JSON.stringify({ error: { code: 'ERR', message } }),
+});
+
+for (const status of [400, 401, 403, 500, 503]) {
+	test(`webhook trigger: delete surfaces HTTP ${status} and keeps the automation id`, async () => {
+		const state: Json = { automationId: 'auto1' };
+		const hooks = new LinkedcampTrigger().webhookMethods.default;
+		await assert.rejects(hooks.delete.call(deleteContext(state, respondWith(status, 'refused'))), (error: Json) => {
+			assert.equal(error.name, status === 400 ? 'NodeOperationError' : 'NodeApiError');
+			if (status !== 400) assert.equal(error.httpCode, String(status));
+			return true;
+		});
+		assert.equal(state.automationId, 'auto1');
+	});
+}
+
+test('webhook trigger: delete surfaces a network failure', async () => {
+	const state: Json = { automationId: 'auto1' };
+	const request = async () => {
+		throw Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' });
+	};
+	const hooks = new LinkedcampTrigger().webhookMethods.default;
+	await assert.rejects(hooks.delete.call(deleteContext(state, request)), { name: 'NodeApiError' });
+	assert.equal(state.automationId, 'auto1');
+});
+
+test('webhook trigger: delete succeeds when the automation is already gone', async () => {
+	const state: Json = { automationId: 'auto1' };
+	const hooks = new LinkedcampTrigger().webhookMethods.default;
+	assert.equal(await hooks.delete.call(deleteContext(state, respondWith(404, 'Automation not found'))), true);
+	assert.equal(state.automationId, undefined);
+	// With nothing stored, there is nothing to call.
+	assert.equal(await hooks.delete.call(deleteContext(state, respondWith(500, 'unused'))), true);
+});
+
 test('webhook trigger passes the payload through unchanged', async () => {
 	const body = { success: true, statusCode: 200, data: { leadId: 'l1', firstName: 'Jane' } };
 	const out = await new LinkedcampTrigger().webhook.call({

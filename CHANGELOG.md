@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.2 (2026-12-15)
+
+- **Linkedcamp Trigger:** if Linkedcamp cannot switch the automation off when a workflow is deactivated, the error is now reported instead of being silently ignored.
+
 ## 0.2.1 (2026-11-22)
 
 - Maintenance release. No functional changes.
